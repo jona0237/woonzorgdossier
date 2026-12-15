@@ -755,3 +755,55 @@ Table note_embedding {
   }
   Note: 'Vectorrepresentatie van zorgnotities voor semantisch zoeken door de AI-assistent. HNSW-index (cosine) in schema.sql.'
 }
+
+// =====================================================================
+// Groepen (kleuren en blokken in dbdiagram.io)
+// =====================================================================
+
+TableGroup organisatie [color: #6B7280, note: 'Waar: woonzorgcentrum, afdelingen, kamers'] {
+  care_home
+  unit
+  room
+}
+
+TableGroup bewoners [color: #2563EB, note: 'Wie woont waar, en wanneer is iemand afwezig'] {
+  resident
+  stay
+  absence
+}
+
+TableGroup zorg [color: #059669, note: 'Zorgkant: spraakopname → notitie → incident'] {
+  voice_recording
+  care_note
+  incident
+}
+
+TableGroup facturatie [color: #D97706, note: 'D1: dagprijs + supplementen - afwezigheden = maandfactuur'] {
+  rate
+  supplement_type
+  supplement
+  invoice
+  invoice_line
+  invoice_warning
+}
+
+TableGroup hr [color: #7C3AED, note: 'D2: rooster en verlof tegenover de personeelsnorm'] {
+  staff_member
+  shift
+  leave
+  staffing_norm
+  staffing_alert
+}
+
+TableGroup gebruikers [color: #DB2777, note: 'Wie mag wat zien, en wie heeft wat bekeken'] {
+  app_user
+  app_user_unit
+  access_log
+}
+
+TableGroup ai [color: #0891B2, note: 'Elke AI-actie gelogd: prompt, aanroep, vraag, zoekindex'] {
+  prompt_version
+  ai_run
+  assistant_query
+  note_embedding
+}
