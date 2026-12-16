@@ -7,6 +7,7 @@ Eén dossier, twee kanten: spraaknotities van het zorgpersoneel voeden automatis
 | `docs/prd-v1.md` | Product requirements, versie 1 |
 | `db/schema.dbml` | Datamodel v1 in DBML (open in [dbdiagram.io](https://dbdiagram.io) voor het diagram) |
 | `db/schema.sql` | Hetzelfde schema voor PostgreSQL 16 met pgvector en btree_gist |
+| `db/erd.png` | ERD, geëxporteerd uit dbdiagram.io |
 
 ## Schema laden
 
