@@ -207,7 +207,7 @@ Enum query_status {
 // Organisatie
 // =====================================================================
 
-Table care_home {
+Table care_home [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   name text [not null, note: 'Naam van het woonzorgcentrum']
   enterprise_number text [note: 'KBO-ondernemingsnummer']
@@ -220,7 +220,7 @@ Table care_home {
   Note: 'Woonzorgcentrum (klant/tenant). Alle andere gegevens horen bij één woonzorgcentrum.'
 }
 
-Table unit {
+Table unit [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   name text [not null, note: 'Naam van de afdeling']
@@ -234,7 +234,7 @@ Table unit {
   Note: 'Afdeling binnen een woonzorgcentrum (±36 bewoners). Basis voor toegangsrechten en personeelsnorm.'
 }
 
-Table room {
+Table room [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   unit_id uuid [not null, ref: > unit.id]
@@ -255,7 +255,7 @@ Table room {
 // Bewoners
 // =====================================================================
 
-Table resident {
+Table resident [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   first_name text [not null]
@@ -273,7 +273,7 @@ Table resident {
   Note: 'Bewoner. Enkel synthetische data in de MVP. De huidige kamer volgt uit het lopende verblijf (stay).'
 }
 
-Table stay {
+Table stay [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   resident_id uuid [not null, ref: > resident.id]
@@ -291,7 +291,7 @@ Table stay {
   Note: 'Verblijf van een bewoner in een kamer. Een kamerwissel = nieuw verblijf. Overlappende verblijven per bewoner zijn uitgesloten (exclusion constraint in SQL).'
 }
 
-Table absence {
+Table absence [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   stay_id uuid [not null, ref: > stay.id]
@@ -312,7 +312,7 @@ Table absence {
 // HR (staff_member staat hier vroeg omdat zorg en gebruikers ernaar verwijzen)
 // =====================================================================
 
-Table staff_member {
+Table staff_member [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   home_unit_id uuid [ref: > unit.id, note: 'Vaste afdeling; extra afdelingen via app_user_unit']
@@ -332,7 +332,7 @@ Table staff_member {
   Note: 'Medewerker van het woonzorgcentrum. Enkel synthetische data in de MVP.'
 }
 
-Table shift {
+Table shift [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   staff_member_id uuid [not null, ref: > staff_member.id]
@@ -351,7 +351,7 @@ Table shift {
   Note: 'Dienst in het rooster.'
 }
 
-Table leave {
+Table leave [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   staff_member_id uuid [not null, ref: > staff_member.id]
@@ -370,7 +370,7 @@ Table leave {
   Note: 'Verlof of ziekte van een medewerker.'
 }
 
-Table staffing_norm {
+Table staffing_norm [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   unit_id uuid [not null, ref: > unit.id]
@@ -388,7 +388,7 @@ Table staffing_norm {
   Note: 'Personeelsnorm per afdeling, functie en dagdeel.'
 }
 
-Table staffing_alert {
+Table staffing_alert [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   unit_id uuid [not null, ref: > unit.id]
@@ -416,7 +416,7 @@ Table staffing_alert {
 // Gebruikers
 // =====================================================================
 
-Table app_user {
+Table app_user [headercolor: #C62828] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   staff_member_id uuid [unique, ref: - staff_member.id, note: 'Koppeling met medewerker (leeg voor bv. externe DPO)']
@@ -430,7 +430,7 @@ Table app_user {
   Note: 'Gebruiker van de app of webapp, met rol.'
 }
 
-Table app_user_unit {
+Table app_user_unit [headercolor: #C62828] {
   app_user_id uuid [not null, ref: > app_user.id]
   unit_id uuid [not null, ref: > unit.id]
   created_at timestamptz [not null, default: `now()`]
@@ -441,7 +441,7 @@ Table app_user_unit {
   Note: 'Afdelingen waartoe een gebruiker toegang heeft (zorgpersoneel kan op meerdere afdelingen werken). Directie en administratie hebben geen rijen nodig.'
 }
 
-Table access_log {
+Table access_log [headercolor: #C62828] {
   id bigint [pk, increment]
   care_home_id uuid [not null, ref: > care_home.id]
   app_user_id uuid [ref: > app_user.id, note: 'Leeg bij systeemacties']
@@ -466,7 +466,7 @@ Table access_log {
 // AI-data
 // =====================================================================
 
-Table prompt_version {
+Table prompt_version [headercolor: #6A1B9A] {
   id uuid [pk, default: `gen_random_uuid()`]
   feature ai_feature [not null]
   name text [not null, note: 'Naam van de prompt binnen de feature']
@@ -485,7 +485,7 @@ Table prompt_version {
   Note: 'Versie van een prompt. Globaal (niet per woonzorgcentrum), nooit overschrijven: nieuwe versie maken.'
 }
 
-Table ai_run {
+Table ai_run [headercolor: #6A1B9A] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   feature ai_feature [not null]
@@ -511,7 +511,7 @@ Table ai_run {
   Note: 'Eén AI-aanroep met model, promptversie, invoer en uitvoer. Maakt elke notitie, waarschuwing en elk antwoord traceerbaar.'
 }
 
-Table assistant_query {
+Table assistant_query [headercolor: #6A1B9A] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   app_user_id uuid [not null, ref: > app_user.id]
@@ -537,7 +537,7 @@ Table assistant_query {
 // Zorg
 // =====================================================================
 
-Table voice_recording {
+Table voice_recording [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   resident_id uuid [ref: > resident.id, note: 'Bewoner bij wie ingesproken werd (kan door AI aangevuld worden)']
@@ -558,7 +558,7 @@ Table voice_recording {
   Note: 'Spraakopname (Z1). Enkel het transcript blijft bewaard.'
 }
 
-Table care_note {
+Table care_note [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   resident_id uuid [not null, ref: > resident.id]
@@ -587,7 +587,7 @@ Table care_note {
   Note: 'Dagboeknotitie bij een bewoner, ingesproken of getypt. Bron voor afwezigheden, supplementen en incidenten.'
 }
 
-Table incident {
+Table incident [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   resident_id uuid [not null, ref: > resident.id]
@@ -618,7 +618,7 @@ Table incident {
 // Facturatie
 // =====================================================================
 
-Table rate {
+Table rate [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   room_type room_type [not null]
@@ -634,7 +634,7 @@ Table rate {
   Note: 'Dagprijs per kamertype en verblijfstype, met geldigheidsperiode.'
 }
 
-Table supplement_type {
+Table supplement_type [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   code text [not null]
@@ -650,7 +650,7 @@ Table supplement_type {
   Note: 'Catalogus van aanrekenbare supplementen.'
 }
 
-Table supplement {
+Table supplement [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   resident_id uuid [not null, ref: > resident.id]
@@ -668,7 +668,7 @@ Table supplement {
   Note: 'Geleverd supplement bij een bewoner, nog te factureren of gefactureerd via invoice_line.'
 }
 
-Table invoice {
+Table invoice [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   resident_id uuid [not null, ref: > resident.id]
@@ -691,7 +691,7 @@ Table invoice {
   Note: 'Maandfactuur per bewoner (D1).'
 }
 
-Table invoice_line {
+Table invoice_line [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   invoice_id uuid [not null, ref: > invoice.id]
   line_type invoice_line_type [not null]
@@ -711,7 +711,7 @@ Table invoice_line {
   Note: 'Factuurlijn: dagprijs, supplement, verrekening afwezigheid of correctie, met verwijzing naar de bron.'
 }
 
-Table invoice_warning {
+Table invoice_warning [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   invoice_id uuid [not null, ref: > invoice.id]
@@ -737,7 +737,7 @@ Table invoice_warning {
 // AI-zoekindex
 // =====================================================================
 
-Table note_embedding {
+Table note_embedding [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   care_note_id uuid [not null, ref: > care_note.id]
@@ -760,34 +760,32 @@ Table note_embedding {
 // Groepen (kleuren en blokken in dbdiagram.io)
 // =====================================================================
 
-TableGroup organisatie [color: #6B7280, note: 'Waar: woonzorgcentrum, afdelingen, kamers'] {
+
   care_home
   unit
   room
-}
-
-TableGroup bewoners [color: #2563EB, note: 'Wie woont waar, en wanneer is iemand afwezig'] {
   resident
   stay
-  absence
 }
 
-TableGroup zorg [color: #059669, note: 'Zorgkant: spraakopname → notitie → incident'] {
-  voice_recording
+
   care_note
+  voice_recording
   incident
+  note_embedding
 }
 
-TableGroup facturatie [color: #D97706, note: 'D1: dagprijs + supplementen - afwezigheden = maandfactuur'] {
+
   rate
   supplement_type
   supplement
+  absence
   invoice
   invoice_line
   invoice_warning
 }
 
-TableGroup hr [color: #7C3AED, note: 'D2: rooster en verlof tegenover de personeelsnorm'] {
+
   staff_member
   shift
   leave
@@ -795,15 +793,14 @@ TableGroup hr [color: #7C3AED, note: 'D2: rooster en verlof tegenover de persone
   staffing_alert
 }
 
-TableGroup gebruikers [color: #DB2777, note: 'Wie mag wat zien, en wie heeft wat bekeken'] {
+
+  ai_run
+  prompt_version
+  assistant_query
+}
+
+
   app_user
   app_user_unit
   access_log
-}
-
-TableGroup ai [color: #0891B2, note: 'Elke AI-actie gelogd: prompt, aanroep, vraag, zoekindex'] {
-  prompt_version
-  ai_run
-  assistant_query
-  note_embedding
 }
