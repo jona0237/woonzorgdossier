@@ -760,7 +760,7 @@ Table note_embedding [headercolor: #2E7D32] {
 // Groepen (kleuren en blokken in dbdiagram.io)
 // =====================================================================
 
-
+TableGroup basis [color: #455A64] {
   care_home
   unit
   room
@@ -768,14 +768,14 @@ Table note_embedding [headercolor: #2E7D32] {
   stay
 }
 
-
+TableGroup zorg [color: #2E7D32] {
   care_note
   voice_recording
   incident
   note_embedding
 }
 
-
+TableGroup facturatie [color: #1565C0] {
   rate
   supplement_type
   supplement
@@ -785,7 +785,7 @@ Table note_embedding [headercolor: #2E7D32] {
   invoice_warning
 }
 
-
+TableGroup hr [color: #EF6C00] {
   staff_member
   shift
   leave
@@ -793,13 +793,13 @@ Table note_embedding [headercolor: #2E7D32] {
   staffing_alert
 }
 
-
+TableGroup ai [color: #6A1B9A] {
   ai_run
   prompt_version
   assistant_query
 }
 
-
+TableGroup toegang_en_logging [color: #C62828] {
   app_user
   app_user_unit
   access_log
