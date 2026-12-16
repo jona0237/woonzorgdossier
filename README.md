@@ -20,6 +20,6 @@ Vereist de extensies `vector` (pgvector) en `btree_gist`.
 ## Afspraken
 
 - Tabel- en kolomnamen in het Engels (snake_case), beschrijvingen in het Nederlands.
-- Elke tabel heeft `care_home_id` (meerdere woonzorgcentra in één database).
+- Elke tabel heeft `care_home_id` (meerdere woonzorgcentra in één database), behalve `care_home` en `prompt_version`. Verwijzingen gebruiken `(care_home_id, x_id)`, zodat gegevens van verschillende woonzorgcentra nooit gemengd raken.
 - `note_embedding.embedding` is voorlopig `vector(1536)`; aanpassen zodra het embeddingmodel (EU-hosting) gekozen is.
 - Enkel synthetische data, nooit echte bewoners- of personeelsgegevens.

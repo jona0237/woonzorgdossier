@@ -2,7 +2,8 @@
 -- AI-first woonzorgdossier – DB-schema v1 (PostgreSQL 16 + pgvector)
 -- Gebaseerd op docs/prd-v1.md. Bron van waarheid voor het model: db/schema.dbml
 -- Conventies: Engelse snake_case-namen, Nederlandse beschrijvingen (COMMENT ON),
--- UUID-sleutels, bedragen als numeric(10,2), care_home_id op elke tabel.
+-- UUID-sleutels, bedragen als numeric(10,2), care_home_id op elke tabel (behalve care_home en
+-- prompt_version) en samengestelde FK's (care_home_id, x_id) zodat verwijzingen binnen één WZC blijven.
 -- Enkel synthetische data gebruiken (projectregel uit de PRD).
 -- =====================================================================
 
@@ -97,7 +98,9 @@ CREATE TABLE unit (
     active       boolean NOT NULL DEFAULT true,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (care_home_id, name)
+    UNIQUE (care_home_id, name),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 COMMENT ON TABLE  unit IS 'Afdeling binnen een woonzorgcentrum (±36 bewoners). Basis voor toegangsrechten en personeelsnorm.';
 COMMENT ON COLUMN unit.name IS 'Naam van de afdeling';
@@ -106,14 +109,18 @@ COMMENT ON COLUMN unit.code IS 'Korte code, bv. "A1"';
 CREATE TABLE room (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id uuid NOT NULL REFERENCES care_home(id),
-    unit_id      uuid NOT NULL REFERENCES unit(id),
+    unit_id      uuid NOT NULL,
     number       text NOT NULL,
     room_type    room_type NOT NULL DEFAULT 'single',
     capacity     smallint NOT NULL DEFAULT 1 CHECK (capacity > 0),
     active       boolean NOT NULL DEFAULT true,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (care_home_id, number)
+    UNIQUE (care_home_id, number),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON room (unit_id);
 COMMENT ON TABLE  room IS 'Kamer op een afdeling.';
@@ -136,7 +143,9 @@ CREATE TABLE resident (
     insurer_member_number text,
     billing_contact       text,
     created_at            timestamptz NOT NULL DEFAULT now(),
-    updated_at            timestamptz NOT NULL DEFAULT now()
+    updated_at            timestamptz NOT NULL DEFAULT now(),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON resident (care_home_id, last_name, first_name);
 COMMENT ON TABLE  resident IS 'Bewoner. Enkel synthetische data in de MVP. De huidige kamer volgt uit het lopende verblijf (stay).';
@@ -148,8 +157,8 @@ COMMENT ON COLUMN resident.billing_contact IS 'Naam en adres van wie de factuur 
 CREATE TABLE stay (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id uuid NOT NULL REFERENCES care_home(id),
-    resident_id  uuid NOT NULL REFERENCES resident(id),
-    room_id      uuid NOT NULL REFERENCES room(id),
+    resident_id  uuid NOT NULL,
+    room_id      uuid NOT NULL,
     stay_type    stay_type NOT NULL DEFAULT 'permanent',
     start_date   date NOT NULL,
     end_date     date,
@@ -158,7 +167,12 @@ CREATE TABLE stay (
     updated_at   timestamptz NOT NULL DEFAULT now(),
     CHECK (end_date IS NULL OR end_date >= start_date),
     -- Een bewoner kan geen twee verblijven tegelijk hebben
-    EXCLUDE USING gist (resident_id WITH =, daterange(start_date, end_date, '[]') WITH &&)
+    EXCLUDE USING gist (resident_id WITH =, daterange(start_date, end_date, '[]') WITH &&),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, room_id) REFERENCES room (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON stay (room_id);
 COMMENT ON TABLE  stay IS 'Verblijf van een bewoner in een kamer. Een kamerwissel = nieuw verblijf. Overlappende verblijven per bewoner zijn uitgesloten.';
@@ -173,7 +187,7 @@ COMMENT ON COLUMN stay.end_reason IS 'Bv. overlijden, ontslag, kamerwissel';
 CREATE TABLE staff_member (
     id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id            uuid NOT NULL REFERENCES care_home(id),
-    home_unit_id            uuid REFERENCES unit(id),
+    home_unit_id            uuid,
     first_name              text NOT NULL,
     last_name               text NOT NULL,
     role                    staff_role NOT NULL,
@@ -183,7 +197,11 @@ CREATE TABLE staff_member (
     active                  boolean NOT NULL DEFAULT true,
     created_at              timestamptz NOT NULL DEFAULT now(),
     updated_at              timestamptz NOT NULL DEFAULT now(),
-    CHECK (employment_end IS NULL OR employment_start IS NULL OR employment_end >= employment_start)
+    CHECK (employment_end IS NULL OR employment_start IS NULL OR employment_end >= employment_start),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, home_unit_id) REFERENCES unit (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON staff_member (care_home_id, role);
 CREATE INDEX ON staff_member (home_unit_id);
@@ -199,24 +217,34 @@ COMMENT ON COLUMN staff_member.contract_hours_per_week IS 'Contracturen per week
 CREATE TABLE app_user (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id    uuid NOT NULL REFERENCES care_home(id),
-    staff_member_id uuid UNIQUE REFERENCES staff_member(id),
+    staff_member_id uuid,
     email           text NOT NULL UNIQUE,
     display_name    text NOT NULL,
     role            app_role NOT NULL,
     active          boolean NOT NULL DEFAULT true,
     last_login_at   timestamptz,
     created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now()
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, staff_member_id) REFERENCES staff_member (care_home_id, id),
+    -- Eén gebruiker per medewerker (gelijk aan uniek staff_member_id door de samengestelde FK)
+    UNIQUE (care_home_id, staff_member_id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 COMMENT ON TABLE  app_user IS 'Gebruiker van de app of webapp, met rol.';
 COMMENT ON COLUMN app_user.staff_member_id IS 'Koppeling met medewerker (leeg voor bv. externe DPO)';
 COMMENT ON COLUMN app_user.role IS 'Bepaalt wat de gebruiker (en de AI-assistent namens de gebruiker) mag zien';
 
 CREATE TABLE app_user_unit (
-    app_user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-    unit_id     uuid NOT NULL REFERENCES unit(id),
+    care_home_id uuid NOT NULL REFERENCES care_home(id),
+    app_user_id uuid NOT NULL,
+    unit_id     uuid NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (app_user_id, unit_id)
+    PRIMARY KEY (app_user_id, unit_id),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, app_user_id) REFERENCES app_user (care_home_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id)
 );
 CREATE INDEX ON app_user_unit (unit_id);
 COMMENT ON TABLE app_user_unit IS 'Afdelingen waartoe een gebruiker toegang heeft (zorgpersoneel kan op meerdere afdelingen werken). Directie en administratie hebben geen rijen nodig.';
@@ -255,7 +283,7 @@ CREATE TABLE ai_run (
     care_home_id      uuid NOT NULL REFERENCES care_home(id),
     feature           ai_feature NOT NULL,
     prompt_version_id uuid REFERENCES prompt_version(id),
-    app_user_id       uuid REFERENCES app_user(id),
+    app_user_id       uuid,
     provider          text NOT NULL,
     model             text NOT NULL,
     region            text,
@@ -268,7 +296,11 @@ CREATE TABLE ai_run (
     status            ai_run_status NOT NULL,
     error_message     text,
     started_at        timestamptz NOT NULL DEFAULT now(),
-    finished_at       timestamptz
+    finished_at       timestamptz,
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, app_user_id) REFERENCES app_user (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON ai_run (care_home_id, feature, started_at);
 CREATE INDEX ON ai_run (prompt_version_id);
@@ -287,17 +319,23 @@ COMMENT ON COLUMN ai_run.output IS 'Ruwe uitvoer van het model';
 CREATE TABLE voice_recording (
     id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id         uuid NOT NULL REFERENCES care_home(id),
-    resident_id          uuid REFERENCES resident(id),
-    staff_member_id      uuid NOT NULL REFERENCES staff_member(id),
+    resident_id          uuid,
+    staff_member_id      uuid NOT NULL,
     recorded_at          timestamptz NOT NULL,
     duration_seconds     int CHECK (duration_seconds >= 0),
     audio_path           text,
     audio_deleted_at     timestamptz,
     transcript           text,
-    transcription_run_id uuid REFERENCES ai_run(id),
+    transcription_run_id uuid,
     status               recording_status NOT NULL DEFAULT 'uploaded',
     created_at           timestamptz NOT NULL DEFAULT now(),
-    updated_at           timestamptz NOT NULL DEFAULT now()
+    updated_at           timestamptz NOT NULL DEFAULT now(),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, staff_member_id) REFERENCES staff_member (care_home_id, id),
+    FOREIGN KEY (care_home_id, transcription_run_id) REFERENCES ai_run (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON voice_recording (staff_member_id, recorded_at);
 CREATE INDEX ON voice_recording (resident_id);
@@ -310,11 +348,11 @@ COMMENT ON COLUMN voice_recording.audio_deleted_at IS 'Tijdstip waarop de audio 
 CREATE TABLE care_note (
     id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id         uuid NOT NULL REFERENCES care_home(id),
-    resident_id          uuid NOT NULL REFERENCES resident(id),
-    unit_id              uuid NOT NULL REFERENCES unit(id),
-    author_staff_id      uuid NOT NULL REFERENCES staff_member(id),
-    voice_recording_id   uuid REFERENCES voice_recording(id),
-    ai_run_id            uuid REFERENCES ai_run(id),
+    resident_id          uuid NOT NULL,
+    unit_id              uuid NOT NULL,
+    author_staff_id      uuid NOT NULL,
+    voice_recording_id   uuid,
+    ai_run_id            uuid,
     category             note_category NOT NULL,
     body                 text NOT NULL,
     structured_fields    jsonb,
@@ -323,14 +361,23 @@ CREATE TABLE care_note (
     review_reason        text,
     status               note_status NOT NULL DEFAULT 'draft',
     observed_at          timestamptz NOT NULL,
-    confirmed_by_user_id uuid REFERENCES app_user(id),
+    confirmed_by_user_id uuid,
     confirmed_at         timestamptz,
     created_at           timestamptz NOT NULL DEFAULT now(),
     updated_at           timestamptz NOT NULL DEFAULT now(),
     -- Bevestigde notities hebben altijd een bevestiger en tijdstip
     CHECK (status NOT IN ('confirmed', 'edited') OR (confirmed_by_user_id IS NOT NULL AND confirmed_at IS NOT NULL)),
     -- Z2: incidenten en wondzorg moeten altijd nagekeken worden
-    CONSTRAINT care_note_review_by_risk CHECK (category NOT IN ('incident', 'wound_care') OR review_required)
+    CONSTRAINT care_note_review_by_risk CHECK (category NOT IN ('incident', 'wound_care') OR review_required),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id),
+    FOREIGN KEY (care_home_id, author_staff_id) REFERENCES staff_member (care_home_id, id),
+    FOREIGN KEY (care_home_id, voice_recording_id) REFERENCES voice_recording (care_home_id, id),
+    FOREIGN KEY (care_home_id, ai_run_id) REFERENCES ai_run (care_home_id, id),
+    FOREIGN KEY (care_home_id, confirmed_by_user_id) REFERENCES app_user (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON care_note (resident_id, observed_at);
 CREATE INDEX ON care_note (unit_id, observed_at);
@@ -349,15 +396,20 @@ COMMENT ON COLUMN care_note.observed_at IS 'Moment van de observatie';
 CREATE TABLE absence (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id        uuid NOT NULL REFERENCES care_home(id),
-    stay_id             uuid NOT NULL REFERENCES stay(id),
+    stay_id             uuid NOT NULL,
     absence_type        absence_type NOT NULL,
     start_date          date NOT NULL,
     end_date            date,
-    source_care_note_id uuid REFERENCES care_note(id),
+    source_care_note_id uuid,
     remarks             text,
     created_at          timestamptz NOT NULL DEFAULT now(),
     updated_at          timestamptz NOT NULL DEFAULT now(),
-    CHECK (end_date IS NULL OR end_date >= start_date)
+    CHECK (end_date IS NULL OR end_date >= start_date),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, stay_id) REFERENCES stay (care_home_id, id),
+    FOREIGN KEY (care_home_id, source_care_note_id) REFERENCES care_note (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON absence (stay_id);
 COMMENT ON TABLE  absence IS 'Afwezigheid tijdens een verblijf (ziekenhuis, vakantie). Wordt verrekend op de maandfactuur.';
@@ -367,11 +419,11 @@ COMMENT ON COLUMN absence.source_care_note_id IS 'Notitie waaruit de afwezigheid
 CREATE TABLE incident (
     id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id         uuid NOT NULL REFERENCES care_home(id),
-    resident_id          uuid NOT NULL REFERENCES resident(id),
-    unit_id              uuid NOT NULL REFERENCES unit(id),
-    source_care_note_id  uuid REFERENCES care_note(id),
-    ai_run_id            uuid REFERENCES ai_run(id),
-    reported_by_staff_id uuid REFERENCES staff_member(id),
+    resident_id          uuid NOT NULL,
+    unit_id              uuid NOT NULL,
+    source_care_note_id  uuid,
+    ai_run_id            uuid,
+    reported_by_staff_id uuid,
     incident_type        incident_type NOT NULL,
     severity             severity_level NOT NULL DEFAULT 'low',
     occurred_at          timestamptz NOT NULL,
@@ -380,12 +432,19 @@ CREATE TABLE incident (
     actions_taken        text,
     injury               boolean,
     status               review_status NOT NULL DEFAULT 'draft',
-    reviewed_by_user_id  uuid REFERENCES app_user(id),
+    reviewed_by_user_id  uuid,
     reviewed_at          timestamptz,
     created_at           timestamptz NOT NULL DEFAULT now(),
     updated_at           timestamptz NOT NULL DEFAULT now(),
     -- Een nagekeken of afgehandeld incident heeft altijd een nakijker en tijdstip
-    CONSTRAINT incident_reviewed_has_reviewer CHECK (status = 'draft' OR (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL))
+    CONSTRAINT incident_reviewed_has_reviewer CHECK (status = 'draft' OR (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id),
+    FOREIGN KEY (care_home_id, source_care_note_id) REFERENCES care_note (care_home_id, id),
+    FOREIGN KEY (care_home_id, ai_run_id) REFERENCES ai_run (care_home_id, id),
+    FOREIGN KEY (care_home_id, reported_by_staff_id) REFERENCES staff_member (care_home_id, id),
+    FOREIGN KEY (care_home_id, reviewed_by_user_id) REFERENCES app_user (care_home_id, id)
 );
 CREATE INDEX ON incident (resident_id, occurred_at);
 CREATE INDEX ON incident (care_home_id, incident_type, occurred_at);
@@ -411,7 +470,9 @@ CREATE TABLE rate (
     CHECK (valid_to IS NULL OR valid_to >= valid_from),
     -- Geen overlappende dagprijzen voor dezelfde combinatie
     EXCLUDE USING gist (care_home_id WITH =, room_type WITH =, stay_type WITH =,
-                        daterange(valid_from, valid_to, '[]') WITH &&)
+                        daterange(valid_from, valid_to, '[]') WITH &&),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 COMMENT ON TABLE  rate IS 'Dagprijs per kamertype en verblijfstype, met geldigheidsperiode.';
 COMMENT ON COLUMN rate.daily_price IS 'Dagprijs in euro';
@@ -427,7 +488,9 @@ CREATE TABLE supplement_type (
     active       boolean NOT NULL DEFAULT true,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (care_home_id, code)
+    UNIQUE (care_home_id, code),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 COMMENT ON TABLE  supplement_type IS 'Catalogus van aanrekenbare supplementen.';
 COMMENT ON COLUMN supplement_type.name IS 'Bv. kapper, pedicure, wasgoed';
@@ -436,15 +499,21 @@ COMMENT ON COLUMN supplement_type.unit_label IS 'Eenheid, bv. "beurt", "kg"';
 CREATE TABLE supplement (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id        uuid NOT NULL REFERENCES care_home(id),
-    resident_id         uuid NOT NULL REFERENCES resident(id),
-    supplement_type_id  uuid NOT NULL REFERENCES supplement_type(id),
+    resident_id         uuid NOT NULL,
+    supplement_type_id  uuid NOT NULL,
     delivered_on        date NOT NULL,
     quantity            numeric(8,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
     unit_price          numeric(10,2) NOT NULL CHECK (unit_price >= 0),
-    source_care_note_id uuid REFERENCES care_note(id),
+    source_care_note_id uuid,
     remarks             text,
     created_at          timestamptz NOT NULL DEFAULT now(),
-    updated_at          timestamptz NOT NULL DEFAULT now()
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, supplement_type_id) REFERENCES supplement_type (care_home_id, id),
+    FOREIGN KEY (care_home_id, source_care_note_id) REFERENCES care_note (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON supplement (resident_id, delivered_on);
 COMMENT ON TABLE  supplement IS 'Geleverd supplement bij een bewoner, nog te factureren of gefactureerd via invoice_line.';
@@ -454,7 +523,7 @@ COMMENT ON COLUMN supplement.source_care_note_id IS 'Notitie waaruit het supplem
 CREATE TABLE invoice (
     id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id     uuid NOT NULL REFERENCES care_home(id),
-    resident_id      uuid NOT NULL REFERENCES resident(id),
+    resident_id      uuid NOT NULL,
     invoice_number   text,
     period_start     date NOT NULL,
     period_end       date NOT NULL,
@@ -468,7 +537,11 @@ CREATE TABLE invoice (
     updated_at       timestamptz NOT NULL DEFAULT now(),
     CHECK (period_end >= period_start),
     UNIQUE (care_home_id, invoice_number),
-    UNIQUE (resident_id, period_start)
+    UNIQUE (resident_id, period_start),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON invoice (care_home_id, status);
 COMMENT ON TABLE  invoice IS 'Maandfactuur per bewoner (D1).';
@@ -477,7 +550,8 @@ COMMENT ON COLUMN invoice.exported_at IS 'Gesimuleerde export naar de zorgkas';
 
 CREATE TABLE invoice_line (
     id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    invoice_id    uuid NOT NULL REFERENCES invoice(id) ON DELETE CASCADE,
+    care_home_id  uuid NOT NULL REFERENCES care_home(id),
+    invoice_id    uuid NOT NULL,
     line_type     invoice_line_type NOT NULL,
     description   text NOT NULL,
     quantity      numeric(8,2) NOT NULL DEFAULT 1,
@@ -485,9 +559,9 @@ CREATE TABLE invoice_line (
     amount        numeric(10,2) NOT NULL,
     service_from  date,
     service_to    date,
-    rate_id       uuid REFERENCES rate(id),
-    supplement_id uuid UNIQUE REFERENCES supplement(id),
-    absence_id    uuid REFERENCES absence(id),
+    rate_id       uuid,
+    supplement_id uuid,
+    absence_id    uuid,
     created_at    timestamptz NOT NULL DEFAULT now(),
     CHECK (service_to IS NULL OR service_from IS NULL OR service_to >= service_from),
     -- Bedrag = aantal x eenheidsprijs (verrekening: negatieve eenheidsprijs)
@@ -499,29 +573,43 @@ CREATE TABLE invoice_line (
             WHEN 'supplement'     THEN supplement_id IS NOT NULL AND rate_id IS NULL AND absence_id IS NULL
             WHEN 'absence_credit' THEN absence_id IS NOT NULL AND supplement_id IS NULL
             ELSE true
-        END)
+        END),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, invoice_id) REFERENCES invoice (care_home_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (care_home_id, rate_id) REFERENCES rate (care_home_id, id),
+    FOREIGN KEY (care_home_id, supplement_id) REFERENCES supplement (care_home_id, id),
+    -- Een supplement wordt maar één keer gefactureerd
+    UNIQUE (care_home_id, supplement_id),
+    FOREIGN KEY (care_home_id, absence_id) REFERENCES absence (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON invoice_line (invoice_id);
 COMMENT ON TABLE  invoice_line IS 'Factuurlijn: dagprijs, supplement, verrekening afwezigheid of correctie, met verwijzing naar de bron.';
 COMMENT ON COLUMN invoice_line.amount IS 'quantity x unit_price, negatief bij verrekening (afgedwongen met CHECK)';
-COMMENT ON COLUMN invoice_line.supplement_id IS 'Uniek: een supplement wordt maar één keer gefactureerd';
+COMMENT ON COLUMN invoice_line.supplement_id IS 'Uniek via (care_home_id, supplement_id): een supplement wordt maar één keer gefactureerd';
 
 CREATE TABLE invoice_warning (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id        uuid NOT NULL REFERENCES care_home(id),
-    invoice_id          uuid NOT NULL REFERENCES invoice(id) ON DELETE CASCADE,
-    invoice_line_id     uuid REFERENCES invoice_line(id) ON DELETE CASCADE,
+    invoice_id          uuid NOT NULL,
+    invoice_line_id     uuid,
     warning_type        warning_type NOT NULL,
     severity            alert_severity NOT NULL DEFAULT 'warning',
     source              check_source NOT NULL,
-    ai_run_id           uuid REFERENCES ai_run(id),
+    ai_run_id           uuid,
     message             text NOT NULL,
     related_entity      jsonb,
     status              alert_status NOT NULL DEFAULT 'open',
-    resolved_by_user_id uuid REFERENCES app_user(id),
+    resolved_by_user_id uuid,
     resolved_at         timestamptz,
     created_at          timestamptz NOT NULL DEFAULT now(),
-    updated_at          timestamptz NOT NULL DEFAULT now()
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, invoice_id) REFERENCES invoice (care_home_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (care_home_id, invoice_line_id) REFERENCES invoice_line (care_home_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (care_home_id, ai_run_id) REFERENCES ai_run (care_home_id, id),
+    FOREIGN KEY (care_home_id, resolved_by_user_id) REFERENCES app_user (care_home_id, id)
 );
 CREATE INDEX ON invoice_warning (invoice_id, status);
 COMMENT ON TABLE  invoice_warning IS 'Mogelijke fout of ontbrekend gegeven op een factuur (US8). De administratie behandelt alleen deze uitzonderingen.';
@@ -535,8 +623,8 @@ COMMENT ON COLUMN invoice_warning.related_entity IS 'Verwijzing naar betrokken g
 CREATE TABLE shift (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id    uuid NOT NULL REFERENCES care_home(id),
-    staff_member_id uuid NOT NULL REFERENCES staff_member(id),
-    unit_id         uuid NOT NULL REFERENCES unit(id),
+    staff_member_id uuid NOT NULL,
+    unit_id         uuid NOT NULL,
     shift_type      shift_type NOT NULL,
     starts_at       timestamptz NOT NULL,
     ends_at         timestamptz NOT NULL,
@@ -544,7 +632,10 @@ CREATE TABLE shift (
     exported_at     timestamptz,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
-    CHECK (ends_at > starts_at)
+    CHECK (ends_at > starts_at),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, staff_member_id) REFERENCES staff_member (care_home_id, id),
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id)
 );
 CREATE INDEX ON shift (unit_id, starts_at);
 CREATE INDEX ON shift (staff_member_id, starts_at);
@@ -555,17 +646,20 @@ COMMENT ON COLUMN shift.exported_at IS 'Tijdstip van (gesimuleerde) export naar 
 CREATE TABLE leave (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id        uuid NOT NULL REFERENCES care_home(id),
-    staff_member_id     uuid NOT NULL REFERENCES staff_member(id),
+    staff_member_id     uuid NOT NULL,
     leave_type          leave_type NOT NULL,
     start_date          date NOT NULL,
     end_date            date NOT NULL,
     status              leave_status NOT NULL DEFAULT 'requested',
-    approved_by_user_id uuid REFERENCES app_user(id),
+    approved_by_user_id uuid,
     exported_at         timestamptz,
     remarks             text,
     created_at          timestamptz NOT NULL DEFAULT now(),
     updated_at          timestamptz NOT NULL DEFAULT now(),
-    CHECK (end_date >= start_date)
+    CHECK (end_date >= start_date),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, staff_member_id) REFERENCES staff_member (care_home_id, id),
+    FOREIGN KEY (care_home_id, approved_by_user_id) REFERENCES app_user (care_home_id, id)
 );
 CREATE INDEX ON leave (staff_member_id, start_date);
 COMMENT ON TABLE  leave IS 'Verlof of ziekte van een medewerker.';
@@ -574,7 +668,7 @@ COMMENT ON COLUMN leave.exported_at IS 'Tijdstip van (gesimuleerde) export naar 
 CREATE TABLE staffing_norm (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id    uuid NOT NULL REFERENCES care_home(id),
-    unit_id         uuid NOT NULL REFERENCES unit(id),
+    unit_id         uuid NOT NULL,
     role            staff_role NOT NULL,
     day_part        day_part NOT NULL,
     weekday         smallint CHECK (weekday BETWEEN 1 AND 7),
@@ -586,7 +680,11 @@ CREATE TABLE staffing_norm (
     CHECK (valid_to IS NULL OR valid_to >= valid_from),
     -- Geen twee normen tegelijk voor dezelfde afdeling, functie, dagdeel en weekdag (leeg = elke dag)
     EXCLUDE USING gist (unit_id WITH =, role WITH =, day_part WITH =, (coalesce(weekday, 0)) WITH =,
-                        daterange(valid_from, valid_to, '[]') WITH &&)
+                        daterange(valid_from, valid_to, '[]') WITH &&),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id),
+    -- Doel voor samengestelde verwijzingen (care_home_id, x_id)
+    UNIQUE (care_home_id, id)
 );
 CREATE INDEX ON staffing_norm (unit_id, role, day_part);
 COMMENT ON TABLE  staffing_norm IS 'Personeelsnorm per afdeling, functie en dagdeel.';
@@ -598,20 +696,25 @@ COMMENT ON COLUMN staffing_norm.valid_to IS 'Leeg = geldt nog';
 CREATE TABLE staffing_alert (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id        uuid NOT NULL REFERENCES care_home(id),
-    unit_id             uuid NOT NULL REFERENCES unit(id),
-    staffing_norm_id    uuid REFERENCES staffing_norm(id),
+    unit_id             uuid NOT NULL,
+    staffing_norm_id    uuid,
     alert_date          date NOT NULL,
     day_part            day_part NOT NULL,
     role                staff_role NOT NULL,
     required_count      numeric(4,1) NOT NULL,
     planned_count       numeric(4,1) NOT NULL,
     source              check_source NOT NULL DEFAULT 'rule',
-    ai_run_id           uuid REFERENCES ai_run(id),
+    ai_run_id           uuid,
     status              alert_status NOT NULL DEFAULT 'open',
-    resolved_by_user_id uuid REFERENCES app_user(id),
+    resolved_by_user_id uuid,
     resolved_at         timestamptz,
     created_at          timestamptz NOT NULL DEFAULT now(),
-    updated_at          timestamptz NOT NULL DEFAULT now()
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id),
+    FOREIGN KEY (care_home_id, staffing_norm_id) REFERENCES staffing_norm (care_home_id, id),
+    FOREIGN KEY (care_home_id, ai_run_id) REFERENCES ai_run (care_home_id, id),
+    FOREIGN KEY (care_home_id, resolved_by_user_id) REFERENCES app_user (care_home_id, id)
 );
 CREATE INDEX ON staffing_alert (unit_id, alert_date);
 CREATE INDEX ON staffing_alert (care_home_id, status);
@@ -626,16 +729,20 @@ COMMENT ON COLUMN staffing_alert.planned_count IS 'Aantal ingepland (rooster min
 CREATE TABLE access_log (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     care_home_id uuid NOT NULL REFERENCES care_home(id),
-    app_user_id  uuid REFERENCES app_user(id),
+    app_user_id  uuid,
     occurred_at  timestamptz NOT NULL DEFAULT now(),
     action       access_action NOT NULL,
     entity_type  text NOT NULL,
     entity_id    uuid,
-    resident_id  uuid REFERENCES resident(id),
-    ai_run_id    uuid REFERENCES ai_run(id),
+    resident_id  uuid,
+    ai_run_id    uuid,
     ip_address   inet,
     user_agent   text,
-    details      jsonb
+    details      jsonb,
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, app_user_id) REFERENCES app_user (care_home_id, id),
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, ai_run_id) REFERENCES ai_run (care_home_id, id)
 );
 CREATE INDEX ON access_log (care_home_id, occurred_at);
 CREATE INDEX ON access_log (resident_id, occurred_at);
@@ -668,8 +775,8 @@ CREATE TRIGGER access_log_no_truncate BEFORE TRUNCATE ON access_log
 CREATE TABLE assistant_query (
     id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id  uuid NOT NULL REFERENCES care_home(id),
-    app_user_id   uuid NOT NULL REFERENCES app_user(id),
-    ai_run_id     uuid REFERENCES ai_run(id),
+    app_user_id   uuid NOT NULL,
+    ai_run_id     uuid,
     question      text NOT NULL,
     generated_sql text,
     answer        text,
@@ -679,7 +786,10 @@ CREATE TABLE assistant_query (
     row_count     int CHECK (row_count >= 0),
     status        query_status NOT NULL,
     user_rating   smallint CHECK (user_rating BETWEEN 1 AND 5),
-    asked_at      timestamptz NOT NULL DEFAULT now()
+    asked_at      timestamptz NOT NULL DEFAULT now(),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, app_user_id) REFERENCES app_user (care_home_id, id),
+    FOREIGN KEY (care_home_id, ai_run_id) REFERENCES ai_run (care_home_id, id)
 );
 CREATE INDEX ON assistant_query (care_home_id, asked_at);
 CREATE INDEX ON assistant_query (app_user_id);
@@ -695,15 +805,19 @@ COMMENT ON COLUMN assistant_query.user_rating IS 'Beoordeling door de gebruiker 
 CREATE TABLE note_embedding (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     care_home_id uuid NOT NULL REFERENCES care_home(id),
-    care_note_id uuid NOT NULL REFERENCES care_note(id) ON DELETE CASCADE,
-    resident_id  uuid NOT NULL REFERENCES resident(id),
-    unit_id      uuid NOT NULL REFERENCES unit(id),
+    care_note_id uuid NOT NULL,
+    resident_id  uuid NOT NULL,
+    unit_id      uuid NOT NULL,
     chunk_index  smallint NOT NULL DEFAULT 0,
     content      text NOT NULL,
     embedding    vector(1536) NOT NULL,
     model        text NOT NULL,
     created_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (care_note_id, chunk_index, model)
+    UNIQUE (care_note_id, chunk_index, model),
+    -- Verwijzingen blijven binnen hetzelfde woonzorgcentrum
+    FOREIGN KEY (care_home_id, care_note_id) REFERENCES care_note (care_home_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (care_home_id, resident_id) REFERENCES resident (care_home_id, id),
+    FOREIGN KEY (care_home_id, unit_id) REFERENCES unit (care_home_id, id)
 );
 CREATE INDEX ON note_embedding (resident_id);
 CREATE INDEX ON note_embedding (unit_id);

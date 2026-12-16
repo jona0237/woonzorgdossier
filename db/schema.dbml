@@ -2,7 +2,8 @@
 // Gebaseerd op docs/prd-v1.md (PRD v1, 15/12/2026)
 // Doel-DB: PostgreSQL 16 + pgvector. SQL-versie: db/schema.sql
 // Conventies: Engelse snake_case-namen, Nederlandse beschrijvingen, UUID-sleutels,
-// bedragen als numeric(10,2), elke tabel heeft care_home_id (multi-tenant).
+// bedragen als numeric(10,2), elke tabel heeft care_home_id (multi-tenant) en verwijzingen
+// tussen klanttabellen zijn samengesteld (care_home_id, x_id): zie de Ref-regels onderaan.
 // Enkel synthetische data gebruiken (projectregel uit de PRD).
 
 Project woonzorgdossier {
@@ -229,6 +230,7 @@ Table unit [headercolor: #455A64] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, name) [unique]
   }
   Note: 'Afdeling binnen een woonzorgcentrum (±36 bewoners). Basis voor toegangsrechten en personeelsnorm.'
@@ -237,7 +239,7 @@ Table unit [headercolor: #455A64] {
 Table room [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  unit_id uuid [not null, ref: > unit.id]
+  unit_id uuid [not null]
   number text [not null, note: 'Kamernummer zoals gebruikt op de afdeling']
   room_type room_type [not null, default: 'single', note: 'Bepaalt mee de dagprijs']
   capacity smallint [not null, default: 1, note: 'Aantal bedden in de kamer']
@@ -245,6 +247,7 @@ Table room [headercolor: #455A64] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, number) [unique]
     unit_id
   }
@@ -268,6 +271,7 @@ Table resident [headercolor: #455A64] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, last_name, first_name)
   }
   Note: 'Bewoner. Enkel synthetische data in de MVP. De huidige kamer volgt uit het lopende verblijf (stay).'
@@ -276,8 +280,8 @@ Table resident [headercolor: #455A64] {
 Table stay [headercolor: #455A64] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  resident_id uuid [not null, ref: > resident.id]
-  room_id uuid [not null, ref: > room.id]
+  resident_id uuid [not null]
+  room_id uuid [not null]
   stay_type stay_type [not null, default: 'permanent']
   start_date date [not null, note: 'Eerste dag van het verblijf']
   end_date date [note: 'Laatste dag; leeg = lopend verblijf']
@@ -285,6 +289,7 @@ Table stay [headercolor: #455A64] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     resident_id
     room_id
   }
@@ -294,15 +299,16 @@ Table stay [headercolor: #455A64] {
 Table absence [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  stay_id uuid [not null, ref: > stay.id]
+  stay_id uuid [not null]
   absence_type absence_type [not null]
   start_date date [not null]
   end_date date [note: 'Leeg = nog afwezig']
-  source_care_note_id uuid [ref: > care_note.id, note: 'Notitie waaruit de afwezigheid automatisch afgeleid is (Z1 → D1)']
+  source_care_note_id uuid [note: 'Notitie waaruit de afwezigheid automatisch afgeleid is (Z1 → D1)']
   remarks text
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     stay_id
   }
   Note: 'Afwezigheid tijdens een verblijf (ziekenhuis, vakantie). Wordt verrekend op de maandfactuur.'
@@ -315,7 +321,7 @@ Table absence [headercolor: #1565C0] {
 Table staff_member [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  home_unit_id uuid [ref: > unit.id, note: 'Vaste afdeling; extra afdelingen via app_user_unit']
+  home_unit_id uuid [note: 'Vaste afdeling; extra afdelingen via app_user_unit']
   first_name text [not null]
   last_name text [not null]
   role staff_role [not null, note: 'Functie, gebruikt voor de personeelsnorm']
@@ -326,6 +332,7 @@ Table staff_member [headercolor: #EF6C00] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, role)
     home_unit_id
   }
@@ -335,8 +342,8 @@ Table staff_member [headercolor: #EF6C00] {
 Table shift [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  staff_member_id uuid [not null, ref: > staff_member.id]
-  unit_id uuid [not null, ref: > unit.id, note: 'Afdeling waar de dienst gepresteerd wordt']
+  staff_member_id uuid [not null]
+  unit_id uuid [not null, note: 'Afdeling waar de dienst gepresteerd wordt']
   shift_type shift_type [not null]
   starts_at timestamptz [not null]
   ends_at timestamptz [not null]
@@ -354,12 +361,12 @@ Table shift [headercolor: #EF6C00] {
 Table leave [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  staff_member_id uuid [not null, ref: > staff_member.id]
+  staff_member_id uuid [not null]
   leave_type leave_type [not null]
   start_date date [not null]
   end_date date [not null]
   status leave_status [not null, default: 'requested']
-  approved_by_user_id uuid [ref: > app_user.id]
+  approved_by_user_id uuid
   exported_at timestamptz [note: 'Tijdstip van (gesimuleerde) export naar het sociaal secretariaat']
   remarks text
   created_at timestamptz [not null, default: `now()`]
@@ -373,7 +380,7 @@ Table leave [headercolor: #EF6C00] {
 Table staffing_norm [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  unit_id uuid [not null, ref: > unit.id]
+  unit_id uuid [not null]
   role staff_role [not null, note: 'Functie waarvoor de norm geldt']
   day_part day_part [not null]
   weekday smallint [note: '1 = maandag ... 7 = zondag; leeg = elke dag']
@@ -383,6 +390,7 @@ Table staffing_norm [headercolor: #EF6C00] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (unit_id, role, day_part)
   }
   Note: 'Personeelsnorm per afdeling, functie en dagdeel. Overlappende normen voor dezelfde afdeling, functie, dagdeel en weekdag zijn uitgesloten (exclusion constraint in SQL).'
@@ -391,17 +399,17 @@ Table staffing_norm [headercolor: #EF6C00] {
 Table staffing_alert [headercolor: #EF6C00] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  unit_id uuid [not null, ref: > unit.id]
-  staffing_norm_id uuid [ref: > staffing_norm.id]
+  unit_id uuid [not null]
+  staffing_norm_id uuid
   alert_date date [not null]
   day_part day_part [not null]
   role staff_role [not null]
   required_count numeric(4,1) [not null, note: 'Aantal volgens de norm']
   planned_count numeric(4,1) [not null, note: 'Aantal ingepland (rooster min verlof)']
   source check_source [not null, default: 'rule']
-  ai_run_id uuid [ref: > ai_run.id]
+  ai_run_id uuid
   status alert_status [not null, default: 'open']
-  resolved_by_user_id uuid [ref: > app_user.id]
+  resolved_by_user_id uuid
   resolved_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -419,7 +427,7 @@ Table staffing_alert [headercolor: #EF6C00] {
 Table app_user [headercolor: #C62828] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  staff_member_id uuid [unique, ref: - staff_member.id, note: 'Koppeling met medewerker (leeg voor bv. externe DPO)']
+  staff_member_id uuid [note: 'Koppeling met medewerker (leeg voor bv. externe DPO); uniek via (care_home_id, staff_member_id)']
   email text [not null, unique]
   display_name text [not null]
   role app_role [not null, note: 'Bepaalt wat de gebruiker (en de AI-assistent namens hem/haar) mag zien']
@@ -427,12 +435,17 @@ Table app_user [headercolor: #C62828] {
   last_login_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
+  indexes {
+    (care_home_id, staff_member_id) [unique]
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
+  }
   Note: 'Gebruiker van de app of webapp, met rol.'
 }
 
 Table app_user_unit [headercolor: #C62828] {
-  app_user_id uuid [not null, ref: > app_user.id]
-  unit_id uuid [not null, ref: > unit.id]
+  care_home_id uuid [not null, ref: > care_home.id]
+  app_user_id uuid [not null]
+  unit_id uuid [not null]
   created_at timestamptz [not null, default: `now()`]
   indexes {
     (app_user_id, unit_id) [pk]
@@ -444,13 +457,13 @@ Table app_user_unit [headercolor: #C62828] {
 Table access_log [headercolor: #C62828] {
   id bigint [pk, increment]
   care_home_id uuid [not null, ref: > care_home.id]
-  app_user_id uuid [ref: > app_user.id, note: 'Leeg bij systeemacties']
+  app_user_id uuid [note: 'Leeg bij systeemacties']
   occurred_at timestamptz [not null, default: `now()`]
   action access_action [not null]
   entity_type text [not null, note: 'Tabelnaam van het object, bv. "care_note"']
   entity_id uuid [note: 'Id van het object']
-  resident_id uuid [ref: > resident.id, note: 'Bewoner wiens gegevens het betreft (voor GDPR-inzage)']
-  ai_run_id uuid [ref: > ai_run.id, note: 'Gevuld als de toegang via een AI-actie gebeurde']
+  resident_id uuid [note: 'Bewoner wiens gegevens het betreft (voor GDPR-inzage)']
+  ai_run_id uuid [note: 'Gevuld als de toegang via een AI-actie gebeurde']
   ip_address inet
   user_agent text
   details jsonb
@@ -477,7 +490,7 @@ Table prompt_version [headercolor: #6A1B9A] {
   output_schema jsonb [note: 'JSON-schema van de verwachte uitvoer (bv. velden van de notitie)']
   parameters jsonb [note: 'Temperatuur, max tokens, ...']
   is_active boolean [not null, default: false, note: 'Max. één actieve versie per feature en naam']
-  created_by_user_id uuid [ref: > app_user.id]
+  created_by_user_id uuid [ref: >? app_user.id]
   created_at timestamptz [not null, default: `now()`]
   indexes {
     (feature, name, version) [unique]
@@ -489,8 +502,8 @@ Table ai_run [headercolor: #6A1B9A] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
   feature ai_feature [not null]
-  prompt_version_id uuid [ref: > prompt_version.id, note: 'Leeg bij aanroepen zonder prompt (bv. spraak naar tekst)']
-  app_user_id uuid [ref: > app_user.id, note: 'Gebruiker die de actie startte; leeg bij batchjobs']
+  prompt_version_id uuid [ref: >? prompt_version.id, note: 'Leeg bij aanroepen zonder prompt (bv. spraak naar tekst)']
+  app_user_id uuid [note: 'Gebruiker die de actie startte; leeg bij batchjobs']
   provider text [not null, note: 'AI-provider (EU-verwerking, geen training op data)']
   model text [not null]
   region text [note: 'Verwerkingsregio, moet in de EU liggen']
@@ -505,6 +518,7 @@ Table ai_run [headercolor: #6A1B9A] {
   started_at timestamptz [not null, default: `now()`]
   finished_at timestamptz
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, feature, started_at)
     prompt_version_id
   }
@@ -514,8 +528,8 @@ Table ai_run [headercolor: #6A1B9A] {
 Table assistant_query [headercolor: #6A1B9A] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  app_user_id uuid [not null, ref: > app_user.id]
-  ai_run_id uuid [ref: > ai_run.id]
+  app_user_id uuid [not null]
+  ai_run_id uuid
   question text [not null, note: 'Vraag in gewone taal']
   generated_sql text [note: 'Door de AI gegenereerde alleen-lezen query']
   answer text [note: 'Antwoord in gewone taal']
@@ -540,18 +554,19 @@ Table assistant_query [headercolor: #6A1B9A] {
 Table voice_recording [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  resident_id uuid [ref: > resident.id, note: 'Bewoner bij wie ingesproken werd (kan door AI aangevuld worden)']
-  staff_member_id uuid [not null, ref: > staff_member.id, note: 'Wie insprak']
+  resident_id uuid [note: 'Bewoner bij wie ingesproken werd (kan door AI aangevuld worden)']
+  staff_member_id uuid [not null, note: 'Wie insprak']
   recorded_at timestamptz [not null]
   duration_seconds int
   audio_path text [note: 'Locatie van het audiobestand; leeg na verwijdering']
   audio_deleted_at timestamptz [note: 'Audio wordt verwijderd na omzetting en bevestiging (GDPR)']
   transcript text
-  transcription_run_id uuid [ref: > ai_run.id]
+  transcription_run_id uuid
   status recording_status [not null, default: 'uploaded']
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (staff_member_id, recorded_at)
     resident_id
   }
@@ -561,11 +576,11 @@ Table voice_recording [headercolor: #2E7D32] {
 Table care_note [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  resident_id uuid [not null, ref: > resident.id]
-  unit_id uuid [not null, ref: > unit.id, note: 'Afdeling op het moment van de notitie (toegang en Z1 → D2)']
-  author_staff_id uuid [not null, ref: > staff_member.id]
-  voice_recording_id uuid [ref: > voice_recording.id, note: 'Leeg bij getypte notitie']
-  ai_run_id uuid [ref: > ai_run.id, note: 'AI-aanroep die de notitie structureerde']
+  resident_id uuid [not null]
+  unit_id uuid [not null, note: 'Afdeling op het moment van de notitie (toegang en Z1 → D2)']
+  author_staff_id uuid [not null]
+  voice_recording_id uuid [note: 'Leeg bij getypte notitie']
+  ai_run_id uuid [note: 'AI-aanroep die de notitie structureerde']
   category note_category [not null]
   body text [not null, note: 'Notitietekst']
   structured_fields jsonb [note: 'Ingevulde velden per categorie (bv. wondlocatie, grootte, verzorging)']
@@ -574,11 +589,12 @@ Table care_note [headercolor: #2E7D32] {
   review_reason text
   status note_status [not null, default: 'draft']
   observed_at timestamptz [not null, note: 'Moment van de observatie']
-  confirmed_by_user_id uuid [ref: > app_user.id]
+  confirmed_by_user_id uuid
   confirmed_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (resident_id, observed_at)
     (unit_id, observed_at)
     (author_staff_id, observed_at)
@@ -594,11 +610,11 @@ Table care_note [headercolor: #2E7D32] {
 Table incident [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  resident_id uuid [not null, ref: > resident.id]
-  unit_id uuid [not null, ref: > unit.id]
-  source_care_note_id uuid [ref: > care_note.id, note: 'Notitie waaruit het incident herkend is (Z3)']
-  ai_run_id uuid [ref: > ai_run.id]
-  reported_by_staff_id uuid [ref: > staff_member.id]
+  resident_id uuid [not null]
+  unit_id uuid [not null]
+  source_care_note_id uuid [note: 'Notitie waaruit het incident herkend is (Z3)']
+  ai_run_id uuid
+  reported_by_staff_id uuid
   incident_type incident_type [not null]
   severity severity_level [not null, default: 'low']
   occurred_at timestamptz [not null]
@@ -607,7 +623,7 @@ Table incident [headercolor: #2E7D32] {
   actions_taken text
   injury boolean [note: 'Letsel vastgesteld']
   status review_status [not null, default: 'draft']
-  reviewed_by_user_id uuid [ref: > app_user.id]
+  reviewed_by_user_id uuid
   reviewed_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -636,6 +652,7 @@ Table rate [headercolor: #1565C0] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, room_type, stay_type, valid_from) [unique]
   }
   Note: 'Dagprijs per kamertype en verblijfstype, met geldigheidsperiode.'
@@ -652,6 +669,7 @@ Table supplement_type [headercolor: #1565C0] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, code) [unique]
   }
   Note: 'Catalogus van aanrekenbare supplementen.'
@@ -660,16 +678,17 @@ Table supplement_type [headercolor: #1565C0] {
 Table supplement [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  resident_id uuid [not null, ref: > resident.id]
-  supplement_type_id uuid [not null, ref: > supplement_type.id]
+  resident_id uuid [not null]
+  supplement_type_id uuid [not null]
   delivered_on date [not null]
   quantity numeric(8,2) [not null, default: 1]
   unit_price numeric(10,2) [not null, note: 'Prijs op het moment van levering']
-  source_care_note_id uuid [ref: > care_note.id, note: 'Notitie waaruit het supplement afgeleid is (Z1 → D1)']
+  source_care_note_id uuid [note: 'Notitie waaruit het supplement afgeleid is (Z1 → D1)']
   remarks text
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (resident_id, delivered_on)
   }
   Note: 'Geleverd supplement bij een bewoner, nog te factureren of gefactureerd via invoice_line.'
@@ -678,7 +697,7 @@ Table supplement [headercolor: #1565C0] {
 Table invoice [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  resident_id uuid [not null, ref: > resident.id]
+  resident_id uuid [not null]
   invoice_number text [note: 'Toegekend bij goedkeuring']
   period_start date [not null]
   period_end date [not null]
@@ -691,6 +710,7 @@ Table invoice [headercolor: #1565C0] {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     (care_home_id, invoice_number) [unique]
     (resident_id, period_start) [unique]
     (care_home_id, status)
@@ -700,7 +720,8 @@ Table invoice [headercolor: #1565C0] {
 
 Table invoice_line [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
-  invoice_id uuid [not null, ref: > invoice.id]
+  care_home_id uuid [not null, ref: > care_home.id]
+  invoice_id uuid [not null]
   line_type invoice_line_type [not null]
   description text [not null]
   quantity numeric(8,2) [not null, default: 1]
@@ -708,11 +729,13 @@ Table invoice_line [headercolor: #1565C0] {
   amount numeric(10,2) [not null, note: 'quantity x unit_price, negatief bij verrekening (afgedwongen met check)']
   service_from date
   service_to date
-  rate_id uuid [ref: > rate.id]
-  supplement_id uuid [unique, ref: > supplement.id, note: 'Uniek: een supplement wordt maar één keer gefactureerd']
-  absence_id uuid [ref: > absence.id]
+  rate_id uuid
+  supplement_id uuid [note: 'Uniek via (care_home_id, supplement_id): een supplement wordt maar één keer gefactureerd']
+  absence_id uuid
   created_at timestamptz [not null, default: `now()`]
   indexes {
+    (care_home_id, supplement_id) [unique]
+    (care_home_id, id) [unique, note: 'Doel voor samengestelde verwijzingen']
     invoice_id
   }
   checks {
@@ -725,16 +748,16 @@ Table invoice_line [headercolor: #1565C0] {
 Table invoice_warning [headercolor: #1565C0] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  invoice_id uuid [not null, ref: > invoice.id]
-  invoice_line_id uuid [ref: > invoice_line.id]
+  invoice_id uuid [not null]
+  invoice_line_id uuid
   warning_type warning_type [not null]
   severity alert_severity [not null, default: 'warning']
   source check_source [not null]
-  ai_run_id uuid [ref: > ai_run.id]
+  ai_run_id uuid
   message text [not null, note: 'Uitleg voor de administratie']
   related_entity jsonb [note: 'Verwijzing naar betrokken gegevens (bv. notitie-id)']
   status alert_status [not null, default: 'open']
-  resolved_by_user_id uuid [ref: > app_user.id]
+  resolved_by_user_id uuid
   resolved_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -751,9 +774,9 @@ Table invoice_warning [headercolor: #1565C0] {
 Table note_embedding [headercolor: #2E7D32] {
   id uuid [pk, default: `gen_random_uuid()`]
   care_home_id uuid [not null, ref: > care_home.id]
-  care_note_id uuid [not null, ref: > care_note.id]
-  resident_id uuid [not null, ref: > resident.id, note: 'Dubbel bewaard om snel te filteren']
-  unit_id uuid [not null, ref: > unit.id, note: 'Dubbel bewaard om binnen de toegangsrechten te zoeken']
+  care_note_id uuid [not null]
+  resident_id uuid [not null, note: 'Dubbel bewaard om snel te filteren']
+  unit_id uuid [not null, note: 'Dubbel bewaard om binnen de toegangsrechten te zoeken']
   chunk_index smallint [not null, default: 0]
   content text [not null, note: 'Tekstfragment dat ingebed is']
   embedding vector(1536) [not null, note: 'Dimensie hangt af van het embeddingmodel (nog te kiezen, EU-hosting)']
@@ -766,6 +789,68 @@ Table note_embedding [headercolor: #2E7D32] {
   }
   Note: 'Vectorrepresentatie van zorgnotities voor semantisch zoeken door de AI-assistent. HNSW-index (cosine) in schema.sql.'
 }
+
+
+// =====================================================================
+// Relaties binnen hetzelfde woonzorgcentrum
+// Samengestelde sleutel (care_home_id, x_id): een verwijzing naar een ander
+// woonzorgcentrum wordt geweigerd. ">?" en "-?" = de kolom mag leeg zijn.
+// =====================================================================
+
+Ref: room.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: stay.(care_home_id, resident_id) > resident.(care_home_id, id)
+Ref: stay.(care_home_id, room_id) > room.(care_home_id, id)
+Ref: staff_member.(care_home_id, home_unit_id) >? unit.(care_home_id, id)
+Ref: app_user.(care_home_id, staff_member_id) -? staff_member.(care_home_id, id)
+Ref: app_user_unit.(care_home_id, app_user_id) > app_user.(care_home_id, id) [delete: cascade]
+Ref: app_user_unit.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: ai_run.(care_home_id, app_user_id) >? app_user.(care_home_id, id)
+Ref: voice_recording.(care_home_id, resident_id) >? resident.(care_home_id, id)
+Ref: voice_recording.(care_home_id, staff_member_id) > staff_member.(care_home_id, id)
+Ref: voice_recording.(care_home_id, transcription_run_id) >? ai_run.(care_home_id, id)
+Ref: care_note.(care_home_id, resident_id) > resident.(care_home_id, id)
+Ref: care_note.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: care_note.(care_home_id, author_staff_id) > staff_member.(care_home_id, id)
+Ref: care_note.(care_home_id, voice_recording_id) >? voice_recording.(care_home_id, id)
+Ref: care_note.(care_home_id, ai_run_id) >? ai_run.(care_home_id, id)
+Ref: care_note.(care_home_id, confirmed_by_user_id) >? app_user.(care_home_id, id)
+Ref: absence.(care_home_id, stay_id) > stay.(care_home_id, id)
+Ref: absence.(care_home_id, source_care_note_id) >? care_note.(care_home_id, id)
+Ref: incident.(care_home_id, resident_id) > resident.(care_home_id, id)
+Ref: incident.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: incident.(care_home_id, source_care_note_id) >? care_note.(care_home_id, id)
+Ref: incident.(care_home_id, ai_run_id) >? ai_run.(care_home_id, id)
+Ref: incident.(care_home_id, reported_by_staff_id) >? staff_member.(care_home_id, id)
+Ref: incident.(care_home_id, reviewed_by_user_id) >? app_user.(care_home_id, id)
+Ref: supplement.(care_home_id, resident_id) > resident.(care_home_id, id)
+Ref: supplement.(care_home_id, supplement_type_id) > supplement_type.(care_home_id, id)
+Ref: supplement.(care_home_id, source_care_note_id) >? care_note.(care_home_id, id)
+Ref: invoice.(care_home_id, resident_id) > resident.(care_home_id, id)
+Ref: invoice_line.(care_home_id, invoice_id) > invoice.(care_home_id, id) [delete: cascade]
+Ref: invoice_line.(care_home_id, rate_id) >? rate.(care_home_id, id)
+Ref: invoice_line.(care_home_id, supplement_id) -? supplement.(care_home_id, id)
+Ref: invoice_line.(care_home_id, absence_id) >? absence.(care_home_id, id)
+Ref: invoice_warning.(care_home_id, invoice_id) > invoice.(care_home_id, id) [delete: cascade]
+Ref: invoice_warning.(care_home_id, invoice_line_id) >? invoice_line.(care_home_id, id) [delete: cascade]
+Ref: invoice_warning.(care_home_id, ai_run_id) >? ai_run.(care_home_id, id)
+Ref: invoice_warning.(care_home_id, resolved_by_user_id) >? app_user.(care_home_id, id)
+Ref: shift.(care_home_id, staff_member_id) > staff_member.(care_home_id, id)
+Ref: shift.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: leave.(care_home_id, staff_member_id) > staff_member.(care_home_id, id)
+Ref: leave.(care_home_id, approved_by_user_id) >? app_user.(care_home_id, id)
+Ref: staffing_norm.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: staffing_alert.(care_home_id, unit_id) > unit.(care_home_id, id)
+Ref: staffing_alert.(care_home_id, staffing_norm_id) >? staffing_norm.(care_home_id, id)
+Ref: staffing_alert.(care_home_id, ai_run_id) >? ai_run.(care_home_id, id)
+Ref: staffing_alert.(care_home_id, resolved_by_user_id) >? app_user.(care_home_id, id)
+Ref: access_log.(care_home_id, app_user_id) >? app_user.(care_home_id, id)
+Ref: access_log.(care_home_id, resident_id) >? resident.(care_home_id, id)
+Ref: access_log.(care_home_id, ai_run_id) >? ai_run.(care_home_id, id)
+Ref: assistant_query.(care_home_id, app_user_id) > app_user.(care_home_id, id)
+Ref: assistant_query.(care_home_id, ai_run_id) >? ai_run.(care_home_id, id)
+Ref: note_embedding.(care_home_id, care_note_id) > care_note.(care_home_id, id) [delete: cascade]
+Ref: note_embedding.(care_home_id, resident_id) > resident.(care_home_id, id)
+Ref: note_embedding.(care_home_id, unit_id) > unit.(care_home_id, id)
 
 // =====================================================================
 // Groepen (kleuren en blokken in dbdiagram.io)

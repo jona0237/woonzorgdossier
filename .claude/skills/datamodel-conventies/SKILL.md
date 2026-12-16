@@ -23,6 +23,7 @@ description: Datamodel en codeconventies van het woonzorgdossier (PostgreSQL 16 
 | Primaire sleutel | `id uuid DEFAULT gen_random_uuid()`. Enige uitzondering: `access_log.id bigint` |
 | Vreemde sleutel | `<tabel>_id`, bv. `resident_id`. Met rol erbij als dat nodig is: `confirmed_by_user_id` |
 | Bedragen | `numeric(10,2)` in euro, nooit `float` |
+| Optionele relatie | Kolom mag leeg zijn: `>?` (of `-?` bij één-op-één) in DBML. Verplicht: `>` met `not null` |
 | Vaste waarden | Postgres-enum (bv. `note_category`). Een nieuwe waarde is een schemawijziging |
 | Tijdstippen | `timestamptz`. Een datum zonder tijd is `date` |
 | Periodes | `start_date` / `end_date` of `valid_from` / `valid_to`. Leeg einde = lopend |
@@ -32,14 +33,13 @@ description: Datamodel en codeconventies van het woonzorgdossier (PostgreSQL 16 
 
 ## Multi-tenant: `care_home_id`
 
-- Elke tabel met klantgegevens heeft `care_home_id uuid NOT NULL`.
+- Elke tabel heeft `care_home_id uuid NOT NULL`, behalve `care_home` zelf en `prompt_version` (globaal).
 - **Elke query filtert op `care_home_id`**, ook joins en de queries van de AI-assistent.
-- Uitzonderingen:
-  - `prompt_version` is globaal (niet per WZC)
-  - `invoice_line` hangt via `invoice` aan een WZC
-  - `app_user_unit` hangt via `app_user` aan een WZC
-
-  Filter die via een join op de bovenliggende tabel.
+- **Verwijzingen tussen klanttabellen zijn samengesteld:** `(care_home_id, x_id)` verwijst naar `parent (care_home_id, id)`. Zo kan een rij nooit naar gegevens van een ander WZC wijzen.
+  - Elke oudertabel heeft daarvoor `UNIQUE (care_home_id, id)`.
+  - In DBML staan deze relaties als aparte `Ref:`-regels onderaan, niet inline.
+  - Verwijzingen naar `care_home` en `prompt_version` blijven gewone foreign keys.
+- Een nieuwe tabel volgt hetzelfde patroon.
 
 ## Afgeleide gegevens
 
@@ -83,7 +83,7 @@ Een factuurlijn verwijst naar haar bron (`rate_id`, `supplement_id` of `absence_
 
 ## Checklist vóór je klaar bent
 
-- [ ] Filtert elke nieuwe query op `care_home_id`?
+- [ ] Filtert elke nieuwe query op `care_home_id`, en zijn nieuwe verwijzingen samengesteld?
 - [ ] Verwijst nieuwe AI-uitvoer naar `ai_run`?
 - [ ] Zijn DBML, SQL en ERD samen bijgewerkt?
 - [ ] Is alle testdata synthetisch?
