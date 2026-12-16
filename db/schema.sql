@@ -328,7 +328,9 @@ CREATE TABLE care_note (
     created_at           timestamptz NOT NULL DEFAULT now(),
     updated_at           timestamptz NOT NULL DEFAULT now(),
     -- Bevestigde notities hebben altijd een bevestiger en tijdstip
-    CHECK (status NOT IN ('confirmed', 'edited') OR (confirmed_by_user_id IS NOT NULL AND confirmed_at IS NOT NULL))
+    CHECK (status NOT IN ('confirmed', 'edited') OR (confirmed_by_user_id IS NOT NULL AND confirmed_at IS NOT NULL)),
+    -- Z2: incidenten en wondzorg moeten altijd nagekeken worden
+    CONSTRAINT care_note_review_by_risk CHECK (category NOT IN ('incident', 'wound_care') OR review_required)
 );
 CREATE INDEX ON care_note (resident_id, observed_at);
 CREATE INDEX ON care_note (unit_id, observed_at);
@@ -381,7 +383,9 @@ CREATE TABLE incident (
     reviewed_by_user_id  uuid REFERENCES app_user(id),
     reviewed_at          timestamptz,
     created_at           timestamptz NOT NULL DEFAULT now(),
-    updated_at           timestamptz NOT NULL DEFAULT now()
+    updated_at           timestamptz NOT NULL DEFAULT now(),
+    -- Een nagekeken of afgehandeld incident heeft altijd een nakijker en tijdstip
+    CONSTRAINT incident_reviewed_has_reviewer CHECK (status = 'draft' OR (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL))
 );
 CREATE INDEX ON incident (resident_id, occurred_at);
 CREATE INDEX ON incident (care_home_id, incident_type, occurred_at);
@@ -485,11 +489,21 @@ CREATE TABLE invoice_line (
     supplement_id uuid UNIQUE REFERENCES supplement(id),
     absence_id    uuid REFERENCES absence(id),
     created_at    timestamptz NOT NULL DEFAULT now(),
-    CHECK (service_to IS NULL OR service_from IS NULL OR service_to >= service_from)
+    CHECK (service_to IS NULL OR service_from IS NULL OR service_to >= service_from),
+    -- Bedrag = aantal x eenheidsprijs (verrekening: negatieve eenheidsprijs)
+    CONSTRAINT invoice_line_amount CHECK (amount = round(quantity * unit_price, 2)),
+    -- Elke lijn verwijst naar de juiste bron; een correctie mag zonder bron
+    CONSTRAINT invoice_line_source CHECK (
+        CASE line_type
+            WHEN 'daily_rate'     THEN rate_id IS NOT NULL AND supplement_id IS NULL AND absence_id IS NULL
+            WHEN 'supplement'     THEN supplement_id IS NOT NULL AND rate_id IS NULL AND absence_id IS NULL
+            WHEN 'absence_credit' THEN absence_id IS NOT NULL AND supplement_id IS NULL
+            ELSE true
+        END)
 );
 CREATE INDEX ON invoice_line (invoice_id);
 COMMENT ON TABLE  invoice_line IS 'Factuurlijn: dagprijs, supplement, verrekening afwezigheid of correctie, met verwijzing naar de bron.';
-COMMENT ON COLUMN invoice_line.amount IS 'quantity x unit_price, negatief bij verrekening';
+COMMENT ON COLUMN invoice_line.amount IS 'quantity x unit_price, negatief bij verrekening (afgedwongen met CHECK)';
 COMMENT ON COLUMN invoice_line.supplement_id IS 'Uniek: een supplement wordt maar één keer gefactureerd';
 
 CREATE TABLE invoice_warning (
@@ -569,7 +583,10 @@ CREATE TABLE staffing_norm (
     valid_to        date,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
-    CHECK (valid_to IS NULL OR valid_to >= valid_from)
+    CHECK (valid_to IS NULL OR valid_to >= valid_from),
+    -- Geen twee normen tegelijk voor dezelfde afdeling, functie, dagdeel en weekdag (leeg = elke dag)
+    EXCLUDE USING gist (unit_id WITH =, role WITH =, day_part WITH =, (coalesce(weekday, 0)) WITH =,
+                        daterange(valid_from, valid_to, '[]') WITH &&)
 );
 CREATE INDEX ON staffing_norm (unit_id, role, day_part);
 COMMENT ON TABLE  staffing_norm IS 'Personeelsnorm per afdeling, functie en dagdeel.';
@@ -629,6 +646,20 @@ COMMENT ON COLUMN access_log.entity_type IS 'Tabelnaam van het object, bv. "care
 COMMENT ON COLUMN access_log.entity_id IS 'Id van het object';
 COMMENT ON COLUMN access_log.resident_id IS 'Bewoner wiens gegevens het betreft (voor GDPR-inzage)';
 COMMENT ON COLUMN access_log.ai_run_id IS 'Gevuld als de toegang via een AI-actie gebeurde';
+
+-- Alleen toevoegen: wijzigen, verwijderen en leegmaken worden geweigerd.
+-- Opschonen na de bewaartermijn gebeurt bewust apart door een beheerder (trigger tijdelijk uitschakelen).
+CREATE FUNCTION access_log_append_only() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'access_log is alleen toevoegen: % is niet toegestaan', TG_OP;
+END;
+$$;
+COMMENT ON FUNCTION access_log_append_only() IS 'Weigert UPDATE, DELETE en TRUNCATE op access_log (GDPR-toegangslog)';
+CREATE TRIGGER access_log_no_update_delete BEFORE UPDATE OR DELETE ON access_log
+    FOR EACH ROW EXECUTE FUNCTION access_log_append_only();
+CREATE TRIGGER access_log_no_truncate BEFORE TRUNCATE ON access_log
+    FOR EACH STATEMENT EXECUTE FUNCTION access_log_append_only();
 
 -- =====================================================================
 -- AI-assistent en zoekindex

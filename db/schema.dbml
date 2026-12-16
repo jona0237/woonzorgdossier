@@ -385,7 +385,7 @@ Table staffing_norm [headercolor: #EF6C00] {
   indexes {
     (unit_id, role, day_part)
   }
-  Note: 'Personeelsnorm per afdeling, functie en dagdeel.'
+  Note: 'Personeelsnorm per afdeling, functie en dagdeel. Overlappende normen voor dezelfde afdeling, functie, dagdeel en weekdag zijn uitgesloten (exclusion constraint in SQL).'
 }
 
 Table staffing_alert [headercolor: #EF6C00] {
@@ -459,7 +459,7 @@ Table access_log [headercolor: #C62828] {
     (resident_id, occurred_at)
     (app_user_id, occurred_at)
   }
-  Note: 'Toegangslog (GDPR): wie deed wat, wanneer, met welke gegevens. Alleen toevoegen, nooit wijzigen.'
+  Note: 'Toegangslog (GDPR): wie deed wat, wanneer, met welke gegevens. Alleen toevoegen, nooit wijzigen: UPDATE, DELETE en TRUNCATE worden geweigerd door een trigger in SQL.'
 }
 
 // =====================================================================
@@ -584,6 +584,10 @@ Table care_note [headercolor: #2E7D32] {
     (author_staff_id, observed_at)
     (care_home_id, status)
   }
+  checks {
+    `status NOT IN ('confirmed', 'edited') OR (confirmed_by_user_id IS NOT NULL AND confirmed_at IS NOT NULL)`
+    `category NOT IN ('incident', 'wound_care') OR review_required` [name: 'care_note_review_by_risk']
+  }
   Note: 'Dagboeknotitie bij een bewoner, ingesproken of getypt. Bron voor afwezigheden, supplementen en incidenten.'
 }
 
@@ -610,6 +614,9 @@ Table incident [headercolor: #2E7D32] {
   indexes {
     (resident_id, occurred_at)
     (care_home_id, incident_type, occurred_at)
+  }
+  checks {
+    `status = 'draft' OR (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)` [name: 'incident_reviewed_has_reviewer']
   }
   Note: 'Incidentregistratie (bv. val). Door AI voorgesteld als concept, nagekeken door verpleging; zichtbaar in de directie-analyses.'
 }
@@ -698,7 +705,7 @@ Table invoice_line [headercolor: #1565C0] {
   description text [not null]
   quantity numeric(8,2) [not null, default: 1]
   unit_price numeric(10,2) [not null]
-  amount numeric(10,2) [not null, note: 'quantity x unit_price, negatief bij verrekening']
+  amount numeric(10,2) [not null, note: 'quantity x unit_price, negatief bij verrekening (afgedwongen met check)']
   service_from date
   service_to date
   rate_id uuid [ref: > rate.id]
@@ -707,6 +714,10 @@ Table invoice_line [headercolor: #1565C0] {
   created_at timestamptz [not null, default: `now()`]
   indexes {
     invoice_id
+  }
+  checks {
+    `amount = round(quantity * unit_price, 2)` [name: 'invoice_line_amount']
+    `CASE line_type WHEN 'daily_rate' THEN rate_id IS NOT NULL AND supplement_id IS NULL AND absence_id IS NULL WHEN 'supplement' THEN supplement_id IS NOT NULL AND rate_id IS NULL AND absence_id IS NULL WHEN 'absence_credit' THEN absence_id IS NOT NULL AND supplement_id IS NULL ELSE true END` [name: 'invoice_line_source']
   }
   Note: 'Factuurlijn: dagprijs, supplement, verrekening afwezigheid of correctie, met verwijzing naar de bron.'
 }
