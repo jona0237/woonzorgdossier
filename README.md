@@ -9,6 +9,19 @@ Eén dossier, twee kanten: spraaknotities van het zorgpersoneel voeden automatis
 | `db/schema.sql` | Hetzelfde schema voor PostgreSQL 16 met pgvector en btree_gist |
 | `db/erd.png` | ERD, geëxporteerd uit dbdiagram.io |
 
+## Code
+
+De code (`apps/`, `packages/`, `docker/`, de configuratie en de skills in `.claude/`) is gekopieerd uit de basisrepo [Panenco/sample-monorepo](https://github.com/Panenco/sample-monorepo) (commit `919789c`, 18/12/2026), die Panenco ter beschikking stelt voor het Projectvak HIRB. Die code mag alleen binnen dit vak gebruikt worden, niet verder verspreid of commercieel.
+
+De app starten: zie [`SETUP.md`](SETUP.md) (de oorspronkelijke README van Panenco).
+
+| Map | Inhoud |
+| --- | --- |
+| `apps/web` | Website (Next.js, React, Tailwind) |
+| `apps/api` | API (NestJS) met login (better-auth) en database (Prisma) |
+| `packages/` | Gedeelde contracten (Zod) en de gegenereerde API-client |
+| `docs/adr`, `docs/planned`, `docs/system` | Documentatiestructuur van Panenco |
+
 ## Schema laden
 
 ```sh
